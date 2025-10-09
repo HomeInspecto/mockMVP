@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Upload, FileText, Download, Eye, Loader2 } from "lucide-react";
+import { Upload, FileText, Download, Eye, Loader2, Mic, Square } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { extractFileContent, validateFile } from "@/lib/cohere";
 
@@ -22,6 +22,13 @@ export function DocumentGenerator() {
   const [description, setDescription] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+
+  //for audio stuff
+  const [transcript, setTranscript] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+
 
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -92,12 +99,15 @@ export function DocumentGenerator() {
       // Extract content from uploaded file
       const templateContent = await extractFileContent(uploadedFile);
       
-      // Generate document using Cohere API
-      const result = {
-        template: templateContent,
-        description: description,
-        fileName: uploadedFile.name.replace(/\.(docx|txt|md|html|pdf)$/i, ""),
-      };
+    const descriptionCombined = transcript
+      ? `${description}\n\nVoice Notes:\n${transcript}`
+      : description;
+
+    const result = {
+      template: templateContent,
+      description: descriptionCombined,
+      fileName: uploadedFile.name.replace(/\.(docx|txt|md|html|pdf)$/i, ""),
+    };
 
       const res = await fetch ("/api/generate-pdf", {
         method: "POST",
@@ -170,6 +180,68 @@ export function DocumentGenerator() {
       fileInputRef.current.value = "";
     }
   };
+
+  const startRecording = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mr = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+    chunksRef.current = [];
+    mr.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+    };
+    mr.onstop = async () => {
+      const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+      await sendToTranscribe(blob);
+      // stop all tracks on the stream to release the mic
+      stream.getTracks().forEach(t => t.stop());
+    };
+    mediaRecorderRef.current = mr;
+    mr.start();
+    setIsRecording(true);
+    toast({ title: "Recording", description: "Voice recording started…" });
+  } catch (e) {
+    console.error(e);
+    toast({ title: "Microphone error", description: "Unable to access microphone.", variant: "destructive" });
+  }
+};
+
+const stopRecording = () => {
+  const mr = mediaRecorderRef.current;
+  if (mr && mr.state !== 'inactive') {
+    mr.stop();
+    setIsRecording(false);
+    toast({ title: "Recording stopped", description: "Transcribing audio…" });
+  }
+};
+
+const sendToTranscribe = async (blob: Blob) => {
+  try {
+    const fd = new FormData();
+    fd.append('audio', blob, 'voice.webm');
+
+    const res = await fetch('/api/transcribe', {
+      method: 'POST',
+      body: fd,
+    });
+
+    if (!res.ok) {
+      const msg = await res.json().catch(() => ({}));
+      throw new Error(msg.error || 'Transcription failed');
+    }
+    const data = await res.json();
+    const incoming = (data?.text || '').trim();
+    if (incoming) {
+      setTranscript(prev => (prev ? `${prev}\n${incoming}` : incoming));
+      toast({ title: "Transcribed", description: "Voice notes were added." });
+    } else {
+      toast({ title: "No speech detected", description: "Try speaking closer to the mic." });
+    }
+  } catch (e: any) {
+    console.error(e);
+    toast({ title: "Transcription error", description: e.message || 'Failed to transcribe', variant: "destructive" });
+  }
+};
+
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-6xl">
@@ -273,6 +345,52 @@ export function DocumentGenerator() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Step 3: Voice Notes */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Mic className="h-5 w-5" />
+                Step 3: Voice Notes (Optional)
+              </CardTitle>
+              <CardDescription>
+                Record a short voice note. We’ll transcribe it and include it with your typed notes.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex items-center gap-3">
+                {!isRecording ? (
+                  <Button variant="secondary" onClick={startRecording}>
+                    <Mic className="h-4 w-4 mr-2" />
+                    Start Recording
+                  </Button>
+                ) : (
+                  <Button variant="destructive" onClick={stopRecording}>
+                    <Square className="h-4 w-4 mr-2" />
+                    Stop & Transcribe
+                  </Button>
+                )}
+                {transcript && (
+                  <span className="text-sm text-muted-foreground">
+                    Transcript length: {transcript.length} chars
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="transcript">Transcript (editable)</Label>
+                <Textarea
+                  id="transcript"
+                  value={transcript}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  rows={4}
+                  placeholder="Your voice transcript will appear here…"
+                  className="resize-none"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
 
           {/* Generate Button */}
           <Button
