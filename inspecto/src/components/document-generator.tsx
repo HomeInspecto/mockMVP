@@ -236,9 +236,10 @@ const sendToTranscribe = async (blob: Blob) => {
     } else {
       toast({ title: "No speech detected", description: "Try speaking closer to the mic." });
     }
-  } catch (e: any) {
+  } catch (e) {
     console.error(e);
-    toast({ title: "Transcription error", description: e.message || 'Failed to transcribe', variant: "destructive" });
+    const errorMessage = e instanceof Error ? e.message : 'Failed to transcribe';
+    toast({ title: "Transcription error", description: errorMessage, variant: "destructive" });
   }
 };
 

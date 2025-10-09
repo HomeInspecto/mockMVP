@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { generateDocumentContent, type DocumentGenerationRequest } from '@/lib/cohere';
 
 export const runtime = 'nodejs'; 
@@ -24,14 +24,13 @@ export async function POST(req: Request) {
     const lineHeight = fontSize * 1.4;
 
     let page = pdfDoc.addPage();
-    let { width, height } = page.getSize();
+    const { width, height } = page.getSize();
     let x = margin;
     let y = height - margin;
 
     //title
     const title = body.fileName || 'Generated Document';
     const titleFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    const boldFont = titleFont;
     const titleSize = 18;
     y = drawWrappedText({
       page,
@@ -94,15 +93,15 @@ function drawWrappedText({
   lineHeight,
   color,
 }: {
-  page: any;
+  page: PDFPage;
   text: string;
   x: number;
   y: number;
   maxWidth: number;
-  font: any;
+  font: PDFFont;
   size: number;
   lineHeight: number;
-  color: any;
+  color: ReturnType<typeof rgb>;
 }) {
   const words = text.split(/\s+/);
   let line = '';
@@ -125,72 +124,6 @@ function drawWrappedText({
 }
 
 
-function drawWrappedMultiline({
-  pdfDoc,
-  page,
-  text,
-  x,
-  y,
-  margin,
-  font,
-  size,
-  lineHeight,
-  color,
-}: {
-  pdfDoc: PDFDocument;
-  page: any;
-  text: string;
-  x: number;
-  y: number;
-  margin: number;
-  font: any;
-  size: number;
-  lineHeight: number;
-  color: any;
-}) {
-  const maxWidth = page.getSize().width - margin * 2;
-  const minY = margin;
-
-  const paragraphs = String(text).split(/\r?\n/);
-
-  for (const para of paragraphs) {
-    const words = para.split(/\s+/);
-    let line = '';
-
-    for (const word of words) {
-      const test = line ? `${line} ${word}` : word;
-      const w = font.widthOfTextAtSize(test, size);
-      if (w <= maxWidth) {
-        line = test;
-      } else {
-        if (y - lineHeight < minY) {
-          page = pdfDoc.addPage();
-          const { width, height } = page.getSize();
-          x = margin;
-          y = height - margin;
-        }
-        page.drawText(line, { x, y, size, font, color });
-        y -= lineHeight;
-        line = word;
-      }
-    }
-
-    if (line) {
-      if (y - lineHeight < minY) {
-        page = pdfDoc.addPage();
-        const { width, height } = page.getSize();
-        x = margin;
-        y = height - margin;
-      }
-      page.drawText(line, { x, y, size, font, color });
-      y -= lineHeight;
-    }
-
-    y -= lineHeight * 0.5;
-  }
-    return { page, x, y };
-
-}
 
 function renderMarkdownToPdf({
   pdfDoc,
@@ -203,23 +136,23 @@ function renderMarkdownToPdf({
   titleFont, 
 }: {
   pdfDoc: PDFDocument;
-  page: any;
+  page: PDFPage;
   text: string;
   x: number;
   y: number;
   margin: number;
-  baseFont: any;
-  titleFont: any;
-}) {
+  baseFont: PDFFont;
+  titleFont: PDFFont;
+}): { page: PDFPage; x: number; y: number } {
   const boldFont = titleFont;
   const minY = margin;
 
   const ensureRoom = (need = 20) => {
     if (y - need < minY) {
       page = pdfDoc.addPage();
-      const { height } = page.getSize();
+      const { height: pageHeight } = page.getSize();
       x = margin;
-      y = height - margin;
+      y = pageHeight - margin;
     }
   };
 
