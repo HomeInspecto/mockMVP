@@ -2,7 +2,7 @@ import { CohereClientV2 } from 'cohere-ai';
 
 // Initialize Cohere client
 const cohere = new CohereClientV2({
-  token: process.env.NEXT_PUBLIC_COHERE_API_KEY || '',
+  token: process.env.COHERE_API_KEY || '',
 });
 
 export interface DocumentGenerationRequest {
@@ -25,26 +25,86 @@ export async function generateDocumentContent(
 ): Promise<DocumentGenerationResponse> {
   try {
     // Check if API key is available
-    if (!process.env.NEXT_PUBLIC_COHERE_API_KEY) {
+    if (!process.env.COHERE_API_KEY) {
       throw new Error('Cohere API key is not configured');
     }
 
-    // Create a comprehensive prompt for document generation
-    const prompt = `You are a professional document generator. Based on the following template and description, generate a well-structured document.
+    const today = new Date().toLocaleDateString('en-CA'); // e.g., 2025-10-08
+    const cleanTitle = (request.fileName || 'Property Inspection Report').replace(/\.(docx|txt|md|html|pdf)$/i, '');
 
-Template File: ${request.fileName}
-Template Content: ${request.template}
+    const prompt = `You are a professional property inspection report writer. Turn brief, messy notes and (optionally) a long template into a concise, polished report that mirrors the template's section order and tone without copying sentences.
 
-Description: ${request.description}
+    Strict requirements (very important):
+    - Convert fragments into **complete, grammatical sentences**.
+    - **Do not invent facts**. Use only information present in the notes or template.
+    - If key metadata (address, inspector) isn’t present, write **"Not specified"** rather than making it up.
+    - Fix typos and clarify shorthand (e.g., "sould" → "should").
+    - Avoid placeholders like "[Insert ...]".
+    - Use a neutral, professional tone.
+    - Use **today’s date** for the report date: ${today}.
+    - Prefer the template’s section labels/order when the template is provided, but **omit any sections that have no signal** in the notes/template (do NOT write “No data”).
 
-Please generate a professional document that:
-1. Follows the structure and style of the template
-2. Incorporates the content described in the description
-3. Is well-formatted with proper headings, sections, and formatting
-4. Is comprehensive and detailed
-5. Maintains professional tone and quality
+    Output format: strict Markdown only (no code fences). Use these categories **when present in the notes/template**; otherwise omit them. Within each category, write **full sentences** (not fragments). You may use short bullets, but each bullet must be a full sentence.
 
-Generate the document content:`;
+    # ${cleanTitle}
+    **Inspection Date:** ${today}
+    **Property Address:** <extract if present; otherwise "Not specified">
+    **Inspector:** <extract if present; otherwise "Not specified">
+
+    ## Roof
+    - Overview (1–2 sentences).
+    - Observations (full-sentence bullets).
+    - Issues (include only if supported by notes).
+    - Recommendations (include only if the notes explicitly imply an action or timeframe; otherwise omit).
+
+    ## Attic
+    (overview, observations, issues, recommendations—same rules as Roof)
+
+    ## Crawlspace
+    (overview, observations, issues, recommendations)
+
+    ## Basement
+    (overview, observations, issues, recommendations)
+
+    ## Bedrooms
+    (overview, observations, issues, recommendations)
+
+    ## Bathrooms
+    (overview, observations, issues, recommendations)
+
+    ## Garage
+    (overview, observations, issues, recommendations)
+
+    ## Kitchen
+    (overview, observations, issues, recommendations)
+
+    ## Exterior
+    (overview, observations, issues, recommendations)
+
+    ## Foundation
+    (overview, observations, issues, recommendations)
+
+    ## Electrical
+    (overview, observations, issues, recommendations)
+
+    ## Plumbing
+    (overview, observations, issues, recommendations)
+
+    ## HVAC
+    (overview, observations, issues, recommendations)
+
+    Context to guide style/structure (do **not** copy sentences verbatim):
+    Template File: ${request.fileName}
+    Template Content:
+    ${request.template || ''}
+
+    User Notes:
+    ${request.description || ''}
+
+    Return ONLY the Markdown content described above (no explanations or placeholders).`;
+
+
+
 
     // Call Cohere API using the chat method
     const response = await cohere.chat({
@@ -122,12 +182,12 @@ export async function extractFileContent(file: File): Promise<string> {
       case 'pdf':
         // For PDF files, we'll need additional processing
         // For now, return a placeholder
-        resolve(`[PDF File: ${file.name}]\n\nNote: PDF content extraction requires additional processing. Please use text-based files for best results.`);
+        resolve('');
         break;
       case 'docx':
         // For DOCX files, we'll need additional processing
         // For now, return a placeholder
-        resolve(`[DOCX File: ${file.name}]\n\nNote: DOCX content extraction requires additional processing. Please use text-based files for best results.`);
+        resolve('');
         break;
       default:
         reader.readAsText(file);

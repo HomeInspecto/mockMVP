@@ -15,16 +15,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Upload, FileText, Download, Eye, Loader2 } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
-import { generateDocumentContent, extractFileContent, validateFile } from "@/lib/cohere";
+import { extractFileContent, validateFile } from "@/lib/cohere";
 
 export function DocumentGenerator() {
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [description, setDescription] = useState("");
-  const [generatedDocument, setGeneratedDocument] = useState<string | null>(
-    null
-  );
   const [isGenerating, setIsGenerating] = useState(false);
-  const [previewMode, setPreviewMode] = useState(false);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -94,63 +93,66 @@ export function DocumentGenerator() {
       const templateContent = await extractFileContent(uploadedFile);
       
       // Generate document using Cohere API
-      const result = await generateDocumentContent({
+      const result = {
         template: templateContent,
         description: description,
-        fileName: uploadedFile.name,
-      });
+        fileName: uploadedFile.name.replace(/\.(docx|txt|md|html|pdf)$/i, ""),
+      };
 
-      if (result.success) {
-        setGeneratedDocument(result.content);
-        toast({
-          title: "Document generated",
-          description: "Your document has been generated successfully using Cohere AI",
-        });
-      } else {
-        throw new Error(result.error || "Failed to generate document");
+      const res = await fetch ("/api/generate-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(result),
+    });
+      
+      
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to generate PDF");
       }
+
+      //Get PDF as a Blob, make a preview URL, and download
+      const blob = await res.blob();
+
+      //Clean up old URL if it exists
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+      const nextUrl = URL.createObjectURL(blob);
+      setPdfUrl(nextUrl);
+
+      //Trigger download
+      const a = document.createElement("a");
+      a.href = nextUrl;
+      a.download = `${result.fileName || "document"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      toast({
+        title: "PDF generated",
+        description: "Your PDF has been downloaded and is available for preview.",
+      });
     } catch (error) {
       console.error("Document generation error:", error);
-      
-      // Show specific error messages
-      const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
-      
-      if (errorMessage.includes("API key")) {
-        toast({
-          title: "Configuration Error",
-          description: "Cohere API key is not configured. Please check your environment variables.",
-          variant: "destructive",
-        });
-      } else if (errorMessage.includes("network") || errorMessage.includes("fetch")) {
-        toast({
-          title: "Network Error",
-          description: "Unable to connect to Cohere API. Please check your internet connection.",
-          variant: "destructive",
-        });
-      } else {
-        toast({
-          title: "Generation failed",
-          description: errorMessage,
-          variant: "destructive",
-        });
-      }
+      const msg = error instanceof Error ? error.message : "Unknown error occurred";
+      toast({
+        title: "Generation failed",
+        description: msg,
+        variant: "destructive",
+      });
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const exportDocument = () => {
-    if (!generatedDocument) return;
 
-    const blob = new Blob([generatedDocument], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
+  const exportDocument = () => {
+    if (!pdfUrl) return;
     const a = document.createElement("a");
-    a.href = url;
-    a.download = `generated-document-${Date.now()}.md`;
+    a.href = pdfUrl;
+    a.download = `generated-document-${Date.now()}.pdf`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
 
     toast({
       title: "Document exported",
@@ -158,11 +160,12 @@ export function DocumentGenerator() {
     });
   };
 
+
   const resetForm = () => {
     setUploadedFile(null);
     setDescription("");
-    setGeneratedDocument(null);
-    setPreviewMode(false);
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    setPdfUrl(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -281,12 +284,12 @@ export function DocumentGenerator() {
             {isGenerating ? (
               <>
                 <Loader2 className="h-5 w-5 mr-2 animate-spin" />
-                Generating Document...
+                Generating PDF...
               </>
             ) : (
               <>
                 <FileText className="h-5 w-5 mr-2" />
-                Generate Document
+                Generate PDF
               </>
             )}
           </Button>
@@ -295,77 +298,48 @@ export function DocumentGenerator() {
         {/* Right Column - Output Section */}
         <div className="space-y-6">
           <Card className="h-full">
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <span className="flex items-center gap-2">
-                  <Eye className="h-5 w-5" />
-                  Generated Document
-                </span>
-                {generatedDocument && (
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPreviewMode(!previewMode)}
-                    >
-                      {previewMode ? "Edit" : "Preview"}
-                    </Button>
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={exportDocument}
-                    >
-                      <Download className="h-4 w-4 mr-2" />
-                      Export
-                    </Button>
-                  </div>
-                )}
-              </CardTitle>
-              <CardDescription>
-                Your generated document will appear here
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="h-[600px]">
-              {generatedDocument ? (
-                <div className="h-full">
-                  {previewMode ? (
-                    <div
-                      className="prose prose-invert max-w-none h-full overflow-auto p-4 bg-muted rounded-md"
-                      dangerouslySetInnerHTML={{
-                        __html: generatedDocument
-                          .replace(/\n/g, "<br>")
-                          .replace(/#{3}\s(.+)/g, "<h3>$1</h3>")
-                          .replace(/#{2}\s(.+)/g, "<h2>$1</h2>")
-                          .replace(/#{1}\s(.+)/g, "<h1>$1</h1>")
-                          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-                          .replace(/\*(.+?)\*/g, "<em>$1</em>"),
-                      }}
-                    />
-                  ) : (
-                    <Textarea
-                      value={generatedDocument}
-                      onChange={(e) => setGeneratedDocument(e.target.value)}
-                      className="h-full resize-none font-mono text-sm"
-                      placeholder="Generated document will appear here..."
-                    />
-                  )}
-                </div>
-              ) : (
-                <div className="h-full flex items-center justify-center text-center">
-                  <div className="space-y-4">
-                    <FileText className="h-16 w-16 mx-auto text-muted-foreground" />
-                    <div>
-                      <p className="font-medium text-muted-foreground">
-                        No document generated yet
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        Upload a template and add a description to get started
-                      </p>
-                    </div>
-                  </div>
+          <CardHeader>
+            <CardTitle className="flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Eye className="h-5 w-5" />
+                Generated PDF
+              </span>
+              {pdfUrl && (
+                <div className="flex gap-2">
+                  <Button variant="default" size="sm" onClick={exportDocument}>
+                    <Download className="h-4 w-4 mr-2" />
+                    Download
+                  </Button>
                 </div>
               )}
-            </CardContent>
+            </CardTitle>
+            <CardDescription>Your generated PDF will appear here</CardDescription>
+          </CardHeader>
+
+          <CardContent className="h-[600px]">
+            {pdfUrl ? (
+              <iframe
+                src={pdfUrl}
+                title="Generated PDF"
+                className="w-full h-full rounded-md border"
+              />
+            ) : (
+              <div className="h-full flex items-center justify-center text-center">
+                <div className="space-y-4">
+                  <FileText className="h-16 w-16 mx-auto text-muted-foreground" />
+                  <div>
+                    <p className="font-medium text-muted-foreground">
+                      No PDF generated yet
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Upload a template and add a description to get started
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </CardContent>
+
           </Card>
         </div>
       </div>
