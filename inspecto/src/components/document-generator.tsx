@@ -109,7 +109,7 @@ export function DocumentGenerator() {
       fileName: uploadedFile.name.replace(/\.(docx|txt|md|html|pdf)$/i, ""),
     };
 
-      const res = await fetch ("/api/generate-pdf", {
+      const res = await fetch ("/api/generatepdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(result),

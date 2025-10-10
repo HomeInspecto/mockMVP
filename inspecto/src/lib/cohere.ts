@@ -2,7 +2,7 @@ import { CohereClientV2 } from 'cohere-ai';
 
 // Initialize Cohere client
 const cohere = new CohereClientV2({
-  token: process.env.COHERE_API_KEY || '',
+  token: process.env.NEXT_PUBLIC_COHERE_API_KEY || '',
 });
 
 export interface DocumentGenerationRequest {
@@ -25,7 +25,7 @@ export async function generateDocumentContent(
 ): Promise<DocumentGenerationResponse> {
   try {
     // Check if API key is available
-    if (!process.env.COHERE_API_KEY) {
+    if (!process.env.NEXT_PUBLIC_COHERE_API_KEY) {
       throw new Error('Cohere API key is not configured');
     }
 
