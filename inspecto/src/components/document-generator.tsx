@@ -249,11 +249,11 @@ const sendToTranscribe = async (blob: Blob) => {
       {/* Header */}
       <div className="text-center mb-12">
         <h1 className="text-4xl font-bold text-balance mb-4">
-          Document Generator
+          Home Inspection Report Generator
         </h1>
         <p className="text-xl text-muted-foreground text-balance max-w-2xl mx-auto">
-          Upload your template, add your description, and generate professional
-          documents instantly
+          Upload your template, add your description, record your voice description, and generate home inspection report
+         instantly.
         </p>
       </div>
 
